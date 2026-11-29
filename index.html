@@ -98,6 +98,12 @@ header { gap: 8px; }
 #ct-list li { border-top: 1px solid var(--line); }
 #contacts #ct-list label { display: flex; align-items: center; gap: 12px; min-height: 48px; margin: 0; padding: 6px 18px; font-size: 17px; color: var(--ink); overflow-wrap: anywhere; cursor: pointer; }
 #ct-list input { flex: none; width: 22px; height: 22px; min-height: 0; margin: 0; padding: 0; accent-color: var(--accent); }
+#ct-pwform { flex: none; margin: 0; padding: 0 18px 12px; }
+#ct-pwform[hidden] { display: none; }
+#contacts #ct-pwform label { margin: 0 0 10px; }
+#ct-pwform input { min-height: 44px; font-size: 17px; }
+#ct-pwform button { margin-top: 12px; }
+#ct-pwform button:disabled { opacity: .45; cursor: default; }
 #ct-bar { flex: none; display: flex; gap: 8px; padding: 10px 12px; padding-bottom: max(10px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
 #ct-bar button { flex: 1; }
 #ct-reload, #ct-cancel { background: none; color: var(--ink); border: 1px solid var(--line); font-weight: 400; }
@@ -333,6 +339,11 @@ button:active:not(:disabled) { transform: scale(.96); filter: brightness(.9); }
 <dialog id="contacts" aria-labelledby="ct-title" closedby="any">
   <h1 id="ct-title">勾選要在網頁上顯示的聊天室</h1>
   <p id="ct-msg" role="status"></p>
+  <form id="ct-pwform" hidden>
+    <label for="ct-pw">管理密碼</label>
+    <input type="password" id="ct-pw" autocomplete="current-password" inputmode="text" enterkeyhint="done">
+    <button id="ct-pwok" type="submit">確定</button>
+  </form>
   <ul id="ct-list"></ul>
   <div id="ct-bar">
     <button id="ct-reload" type="button">重新讀取</button>
@@ -721,6 +732,7 @@ function connect() {
     if (stLoading) stLoading = false;
     packsLoading = false;   // 斷線：貼圖組請求不會回來，別卡在讀取中
     if (stickerDlg.open) { renderCats(); renderStickers(); }
+    ctAdmin = "";   // 斷線：管理密碼不留
     closeContacts();
     if (viewReq) finishView("顯示的是縮圖");
     if (fileReq) { clearFileReq(); showNotice("連線中斷，檔案請求已取消。"); }
@@ -1125,6 +1137,26 @@ text.addEventListener("keydown", (ev) => {
 const ctDlg = $("contacts"), ctMsg = $("ct-msg"), ctList = $("ct-list"), ctSave = $("ct-save"), ctCancel = $("ct-cancel");
 let ctReq = null;   // { id, kind: "load"|"save", timer }
 let ctItems = [];
+let ctAdmin = "";   // 管理密碼只留在記憶體
+let ctLocked = false;   // 後端鎖定：這次開啟不再讓人送出
+const ctPwForm = $("ct-pwform"), ctPw = $("ct-pw"), ctPwOk = $("ct-pwok");
+// 畫面模式：list 清單、pw 密碼步驟、none 只顯示訊息
+function ctMode(m) {
+  ctPwForm.hidden = m !== "pw";
+  ctList.hidden = m !== "list";
+  $("ct-reload").hidden = ctSave.hidden = m !== "list";
+}
+function showCtPw(msg = "", err = false) {
+  ctItems = [];
+  ctList.replaceChildren();
+  ctMode("pw");
+  ctPwOk.disabled = ctLocked;
+  ctPw.disabled = ctLocked;
+  ctPw.value = "";
+  ctCancel.disabled = false;
+  setCtMsg(msg || "請輸入管理密碼", err);
+  if (!ctLocked) { ctPw.focus(); ctPw.select(); }
+}
 
 function clearCtReq() { if (ctReq) { clearTimeout(ctReq.timer); ctReq = null; } }
 function closeContacts() { clearCtReq(); ctItems = []; if (ctDlg.open) ctDlg.close(); }
@@ -1151,16 +1183,26 @@ function ctStart(kind, payload, ms, timeoutMsg) {
   ws.send(JSON.stringify({ ...payload, id }));
 }
 function ctLoad(fresh) {
+  ctMode("list");
   ctItems = [];
   ctList.replaceChildren();
   setCtMsg("讀取 LINE 聊天列表中…（要整個捲過一次，約 30 秒）");
   ctSave.disabled = true; ctCancel.disabled = false; $("ct-reload").disabled = true;
-  ctStart("load", { type: "contacts", fresh }, 90000, "讀取逾時，請再試一次。");
+  ctStart("load", { type: "contacts", fresh, admin: ctAdmin }, 90000, "讀取逾時，請再試一次。");
 }
 contactsBtn.addEventListener("click", () => {
   if (contactsBtn.disabled || !ws || curTarget) return;
+  ctLocked = false;
   ctDlg.showModal();
+  if (!ctAdmin) return showCtPw();
   ctLoad(false);   // 30 分鐘內讀過的話後端直接給上次的結果
+});
+ctPwForm.addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  if (ctLocked || !ws || !ctPw.value) return;
+  ctAdmin = ctPw.value;
+  ctPw.value = "";
+  ctLoad(false);
 });
 $("ct-reload").addEventListener("click", () => { if (!ctReq && ws) ctLoad(true); });
 ctCancel.addEventListener("click", closeContacts);
@@ -1171,7 +1213,7 @@ ctSave.addEventListener("click", () => {
   const names = ctTicked().map((i) => i.dataset.label);
   if (!names.length) return;
   setCtMsg("儲存並在 LINE 釘選中…（每個人約 3 秒）");
-  ctStart("save", { type: "set_allowed", names }, 120000, "儲存逾時，請再試一次。");
+  ctStart("save", { type: "set_allowed", names, admin: ctAdmin }, 120000, "儲存逾時，請再試一次。");
   refreshCt();
 });
 function onContactsReply(p) {
@@ -1179,6 +1221,9 @@ function onContactsReply(p) {
   const kind = ctReq.kind;
   if (kind !== (p.type === "contacts" ? "load" : "save")) return;
   clearCtReq();
+  if (!p.ok && p.code === "bad_admin") { ctAdmin = ""; return showCtPw(p.message || "管理密碼錯誤", true); }
+  if (!p.ok && p.code === "locked") { ctAdmin = ""; ctLocked = true; return showCtPw(p.message || "嘗試次數過多，暫時鎖定", true); }
+  if (!p.ok && p.code === "no_admin") { ctMode("none"); ctCancel.disabled = false; return setCtMsg(p.message || "還沒設定管理密碼", true); }
   if (kind === "save") {
     if (p.ok) { closeContacts(); showNotice(p.message || "已更新聊天名單，勾選的人已在 LINE 釘選", !p.message); listNotice = false; }
     else { setCtMsg(p.message || "儲存失敗，請再試一次。", true); refreshCt(); }
