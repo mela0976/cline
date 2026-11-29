@@ -86,6 +86,26 @@ body[data-view="chat"] #chats-refresh, body[data-view="chat"] #contacts-btn { di
 #contacts-btn { flex: none; border: 1px solid var(--line); background: none; color: var(--ink); border-radius: 8px; padding: 0; width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
 #contacts-btn:disabled { opacity: .55; cursor: default; }
 header { gap: 8px; }
+#more-btn { flex: none; border: 1px solid var(--line); background: none; color: var(--ink); border-radius: 8px; padding: 0; width: 44px; min-height: 44px; font-size: 22px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
+#more-btn:disabled { opacity: .55; cursor: default; }
+body[data-view="list"] #more-btn { display: none; }
+#more-menu { position: fixed; z-index: 40; min-width: 160px; background: var(--bar); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.3); padding: 4px; }
+#more-menu[hidden], #panel[hidden], #panel-busy[hidden], #panel-msg[hidden] { display: none; }
+#more-menu button { display: block; width: 100%; min-height: 44px; padding: 0 16px; border: 0; background: none; color: inherit; font: inherit; font-size: 16px; text-align: left; border-radius: 8px; }
+#more-menu button:active { background: var(--bg); }
+/* 記事本／相簿／照片・影片：LINE 畫面鏡像 */
+body.panel-open { overflow: hidden; }
+#panel { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: #000; color: #fff; overscroll-behavior: contain; overflow: hidden; }
+#panel-top, #panel-bot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: #14181c; }
+#panel-top { padding-top: max(8px, env(safe-area-inset-top)); }
+#panel-bot { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+#panel button { min-height: 44px; min-width: 64px; padding: 0 14px; border: 1px solid #3a444d; border-radius: 22px; background: none; color: #fff; font: inherit; font-size: 15px; }
+#panel-bot button { flex: 1; min-height: 52px; font-size: 17px; }
+#panel-title { flex: 1; min-width: 0; text-align: center; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#panel-stage { position: relative; flex: 1; min-height: 0; overscroll-behavior: contain; }
+#panel-img { display: block; width: 100%; height: 100%; object-fit: contain; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#panel-busy { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.45); font-size: 17px; pointer-events: all; }
+#panel-msg { position: absolute; left: 12px; right: 12px; bottom: 12px; padding: 10px 14px; border-radius: 12px; background: rgba(40,20,20,.92); font-size: 15px; text-align: center; }
 #status { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #chats-refresh:disabled { opacity: .55; cursor: default; }
 /* 管理聊天名單 */
@@ -261,8 +281,30 @@ button:active:not(:disabled) { transform: scale(.96); filter: brightness(.9); }
   <span id="status" role="status">連線中</span>
   <button id="reset" type="button">重設連線</button>
   <button id="contacts-btn" type="button" aria-label="管理聊天名單" title="管理聊天名單"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/></svg></button>
+  <button id="more-btn" type="button" aria-label="記事本與相簿" aria-haspopup="menu" title="記事本與相簿">⋯</button>
   <button id="chats-refresh" type="button" aria-label="重新整理聊天列表">重新整理</button>
 </header>
+<div id="more-menu" role="menu" aria-label="記事本與相簿" hidden>
+  <button type="button" role="menuitem" data-which="notes">記事本</button>
+  <button type="button" role="menuitem" data-which="albums">相簿</button>
+  <button type="button" role="menuitem" data-which="media">照片・影片</button>
+</div>
+<div id="panel" role="dialog" aria-modal="true" aria-label="LINE 畫面" hidden>
+  <div id="panel-top">
+    <button id="panel-back" type="button">‹ 返回</button>
+    <span id="panel-title"></span>
+    <button id="panel-close" type="button">關閉</button>
+  </div>
+  <div id="panel-stage">
+    <img id="panel-img" alt="LINE 畫面" draggable="false">
+    <div id="panel-busy" role="status" hidden>載入中…</div>
+    <p id="panel-msg" role="alert" hidden></p>
+  </div>
+  <div id="panel-bot">
+    <button id="panel-up" type="button">▲ 上捲</button>
+    <button id="panel-down" type="button">▼ 下捲</button>
+  </div>
+</div>
 <p id="notice" role="alert" hidden></p>
 <section id="chats" aria-label="聊天列表">
   <ul id="chat-list"></ul>
@@ -540,6 +582,7 @@ function clearChatState() {
   if (stickerDlg.open) stickerDlg.close();
   closeContacts();
   closeViewer();
+  closePanel();
   clearFileState();
   showNotice("");
 }
@@ -734,6 +777,7 @@ function connect() {
     if (stickerDlg.open) { renderCats(); renderStickers(); }
     ctAdmin = "";   // 斷線：管理密碼不留
     closeContacts();
+    closePanel();
     if (viewReq) finishView("顯示的是縮圖");
     if (fileReq) { clearFileReq(); showNotice("連線中斷，檔案請求已取消。"); }
     cancelRec(); voiceReset();
@@ -775,6 +819,8 @@ function handle(p) {
     if (curTarget && !chatOpening) { render(p.messages); dropConfirmedOptimistic(); refreshSelBar(); }
   } else if (p.type === "view") {
     onViewReply(p);
+  } else if (p.type === "panel") {
+    onPanel(p);
   } else if (p.type === "file") {
     onFileReply(p);
   } else if (p.type === "media") {
@@ -1958,6 +2004,121 @@ $("reset").addEventListener("click", () => {
   refreshSend();
   openSetup();
 });
+
+// ---- 記事本／相簿／照片・影片：後端鏡像 LINE 畫面，這裡轉送點擊／捲動／返回 ----
+const moreBtn = $("more-btn"), moreMenu = $("more-menu"), panelEl = $("panel"), panelImg = $("panel-img");
+const panelBusy = $("panel-busy"), panelMsg = $("panel-msg");
+const PANEL_TIMEOUT = 30000, PANEL_W = 720, PANEL_H = 1280;
+const PANEL_TITLES = { notes: "記事本", albums: "相簿", media: "照片・影片" };
+let panelOpen = false;
+let panelReq = null;   // { id, timer }：同時只有一個請求
+function closeMoreMenu() { moreMenu.hidden = true; }
+function setPanelMsg(message) { panelMsg.textContent = message || ""; panelMsg.hidden = !message; }
+function setPanelBusy(on) { panelBusy.hidden = !on; }
+function clearPanelReq() {
+  if (panelReq) clearTimeout(panelReq.timer);
+  panelReq = null;
+  setPanelBusy(false);
+}
+function closePanel() {
+  clearPanelReq();
+  closeMoreMenu();
+  if (!panelOpen && panelEl.hidden) return;
+  panelOpen = false;
+  panelEl.hidden = true;
+  panelImg.removeAttribute("src");
+  setPanelMsg("");
+  document.body.classList.remove("panel-open");
+}
+function panelSend(action, extra) {
+  if (!ws || panelReq || document.body.dataset.state !== "open") return false;
+  const id = ++seq;
+  panelReq = { id, timer: setTimeout(() => {
+    if (!panelReq || panelReq.id !== id) return;
+    clearPanelReq();
+    setPanelMsg("沒有回應，請再試一次。");
+  }, PANEL_TIMEOUT) };
+  setPanelMsg("");
+  setPanelBusy(true);
+  ws.send(JSON.stringify({ type: "panel", action, id, ...extra }));
+  return true;
+}
+function onPanel(p) {
+  if (!panelOpen) return;
+  if (panelReq && p.id !== panelReq.id) return;   // 過期的回覆
+  clearPanelReq();
+  if (p.open === false) {
+    closePanel();
+    if (p.ok === false && p.message) showNotice(p.message);
+    return;
+  }
+  if (typeof p.image === "string" && p.image.startsWith("data:image/")) panelImg.src = p.image;
+  setPanelMsg(p.ok === false ? (p.message || "操作失敗，請再試一次。") : "");
+}
+function openPanel(which) {
+  closeMoreMenu();
+  if (panelOpen || !ws || !curTarget || chatOpening || pending || forwarding || document.body.dataset.state !== "open") return showNotice("目前無法開啟，請稍後再試。");
+  closeMenu();
+  panelOpen = true;
+  $("panel-title").textContent = PANEL_TITLES[which] || "";
+  panelImg.removeAttribute("src");
+  panelEl.hidden = false;
+  document.body.classList.add("panel-open");
+  if (!panelSend("open", { which })) closePanel();
+}
+function userClosePanel() {
+  if (!panelOpen) return;
+  if (ws) { try { ws.send(JSON.stringify({ type: "panel", action: "close", id: ++seq })); } catch {} }
+  closePanel();
+}
+moreBtn.addEventListener("click", (ev) => {
+  ev.stopPropagation();
+  if (!moreMenu.hidden) return closeMoreMenu();
+  moreMenu.hidden = false;
+  const r = moreBtn.getBoundingClientRect(), w = moreMenu.offsetWidth;
+  moreMenu.style.top = Math.round(r.bottom + 4) + "px";
+  moreMenu.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w)) + "px";
+  const f = moreMenu.querySelector("button");
+  if (f) f.focus();
+});
+moreMenu.addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-which]");
+  if (b) openPanel(b.dataset.which);
+});
+document.addEventListener("click", (ev) => { if (!moreMenu.hidden && !moreMenu.contains(ev.target) && ev.target !== moreBtn) closeMoreMenu(); });
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !moreMenu.hidden) closeMoreMenu(); });
+$("panel-back").addEventListener("click", () => panelSend("back"));
+$("panel-close").addEventListener("click", userClosePanel);
+$("panel-up").addEventListener("click", () => panelSend("scroll_up"));
+$("panel-down").addEventListener("click", () => panelSend("scroll_down"));
+// 圖片以 contain 排版：由顯示區域換算成 720×1280 的 LINE 裝置座標
+function panelPoint(cx, cy) {
+  const r = panelImg.getBoundingClientRect();
+  const k = Math.min(r.width / PANEL_W, r.height / PANEL_H);
+  if (!(k > 0)) return null;
+  const w = PANEL_W * k, h = PANEL_H * k, l = r.left + (r.width - w) / 2, t = r.top + (r.height - h) / 2;
+  if (cx < l || cx > l + w || cy < t || cy > t + h) return null;
+  return { x: Math.min(PANEL_W - 1, Math.max(0, Math.round((cx - l) / k))), y: Math.min(PANEL_H - 1, Math.max(0, Math.round((cy - t) / k))) };
+}
+let panelDrag = null;   // { id, x, y }
+panelImg.addEventListener("pointerdown", (ev) => {
+  if (ev.pointerType === "mouse" && ev.button !== 0) return;
+  panelDrag = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
+  try { panelImg.setPointerCapture(ev.pointerId); } catch {}
+});
+panelImg.addEventListener("pointerup", (ev) => {
+  const d = panelDrag;
+  if (!d || d.id !== ev.pointerId) return;
+  panelDrag = null;
+  const dx = ev.clientX - d.x, dy = ev.clientY - d.y;
+  if (Math.abs(dy) > 60 && Math.abs(dy) > Math.abs(dx)) return void panelSend(dy < 0 ? "scroll_down" : "scroll_up");   // 手指上滑 = 內容往下
+  if (Math.abs(dx) > 10 || Math.abs(dy) > 10) return;   // 拖曳不算點擊
+  const pt = panelPoint(ev.clientX, ev.clientY);
+  if (pt) panelSend("tap", pt);
+});
+panelImg.addEventListener("pointercancel", () => { panelDrag = null; });
+panelImg.addEventListener("contextmenu", (ev) => ev.preventDefault());
+panelEl.addEventListener("keydown", (ev) => { if (ev.key === "Escape") userClosePanel(); });
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && !ws && !stopped) { retry = 0; connect(); }
