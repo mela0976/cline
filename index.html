@@ -82,10 +82,26 @@ body[data-view="list"] #back, body[data-view="list"] #log, body[data-view="list"
 #chats { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: env(safe-area-inset-bottom); }
 /* 重新整理：頁首最右邊，只在聊天列表頁顯示 */
 #chats-refresh { flex: none; border: 1px solid var(--line); background: none; color: var(--ink); border-radius: 8px; padding: 6px 12px; font-size: 14px; min-height: 44px; }
-body[data-view="chat"] #chats-refresh { display: none; }
+body[data-view="chat"] #chats-refresh, body[data-view="chat"] #contacts-btn { display: none; }
+#contacts-btn { flex: none; border: 1px solid var(--line); background: none; color: var(--ink); border-radius: 8px; padding: 0; width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+#contacts-btn:disabled { opacity: .55; cursor: default; }
 header { gap: 8px; }
 #status { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #chats-refresh:disabled { opacity: .55; cursor: default; }
+/* 管理聊天名單 */
+#contacts:modal { width: min(92vw, 420px); max-height: min(80dvh, 620px); padding: 0; }
+#contacts[open] { display: flex; flex-direction: column; }
+#contacts h1 { margin: 0; padding: 18px 18px 6px; }
+#ct-msg { margin: 0; padding: 4px 18px 10px; font-size: 15px; line-height: 1.5; color: var(--dim); }
+#ct-msg.err { color: var(--warn); }
+#ct-list { list-style: none; margin: 0; padding: 0; flex: 1; min-height: 0; max-height: 70vh; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+#ct-list li { border-top: 1px solid var(--line); }
+#contacts #ct-list label { display: flex; align-items: center; gap: 12px; min-height: 48px; margin: 0; padding: 6px 18px; font-size: 17px; color: var(--ink); overflow-wrap: anywhere; cursor: pointer; }
+#ct-list input { flex: none; width: 22px; height: 22px; min-height: 0; margin: 0; padding: 0; accent-color: var(--accent); }
+#ct-bar { flex: none; display: flex; gap: 8px; padding: 10px 12px; padding-bottom: max(10px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+#ct-bar button { flex: 1; }
+#ct-reload, #ct-cancel { background: none; color: var(--ink); border: 1px solid var(--line); font-weight: 400; }
+#ct-save:disabled { opacity: .45; cursor: default; }
 #chat-list { list-style: none; margin: 0; padding: 0; }
 #chat-list li { border-bottom: 1px solid var(--line); }
 .chat-row { display: flex; align-items: flex-start; gap: 12px; width: 100%; min-height: 88px; padding: 14px 16px; border: 0; background: var(--bar); text-align: start; }
@@ -238,6 +254,7 @@ button:active:not(:disabled) { transform: scale(.96); filter: brightness(.9); }
   <span id="target">聊天</span>
   <span id="status" role="status">連線中</span>
   <button id="reset" type="button">重設連線</button>
+  <button id="contacts-btn" type="button" aria-label="管理聊天名單" title="管理聊天名單"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/></svg></button>
   <button id="chats-refresh" type="button" aria-label="重新整理聊天列表">重新整理</button>
 </header>
 <p id="notice" role="alert" hidden></p>
@@ -312,6 +329,17 @@ button:active:not(:disabled) { transform: scale(.96); filter: brightness(.9); }
   <button type="button" role="menuitem" data-act="unsend" hidden>收回</button>
   <button type="button" role="menuitem" data-act="cancel">取消</button>
 </div>
+
+<dialog id="contacts" aria-labelledby="ct-title" closedby="any">
+  <h1 id="ct-title">勾選要在網頁上顯示的聊天室</h1>
+  <p id="ct-msg" role="status"></p>
+  <ul id="ct-list"></ul>
+  <div id="ct-bar">
+    <button id="ct-reload" type="button">重新讀取</button>
+    <button id="ct-cancel" type="button">取消</button>
+    <button id="ct-save" type="button" disabled>儲存</button>
+  </div>
+</dialog>
 
 <dialog id="fwd" aria-labelledby="fwd-title" closedby="any">
   <h1 id="fwd-title">轉傳到…</h1>
@@ -408,7 +436,7 @@ function refreshSend() {
 }
 
 // ---- 聊天列表／聊天室切換 ----
-const chatListEl = $("chat-list"), chatEmpty = $("chat-empty"), backBtn = $("back"), refreshBtn = $("chats-refresh");
+const chatListEl = $("chat-list"), chatEmpty = $("chat-empty"), backBtn = $("back"), refreshBtn = $("chats-refresh"), contactsBtn = $("contacts-btn");
 let curTarget = null;      // 目前開啟的聊天室 key；null = 列表模式
 let chatItems = [];        // 最後收到的列表
 let chatsLoaded = false;
@@ -436,6 +464,7 @@ function abortOpen(message) {
 function refreshList() {
   const open = document.body.dataset.state === "open";
   refreshBtn.disabled = !open || !!openingName || forwarding;
+  contactsBtn.disabled = !open || !!openingName || forwarding || !!curTarget;
   for (const b of chatListEl.querySelectorAll(".chat-row")) b.disabled = !open || forwarding || (!!openingName && b.dataset.name !== openingName);
   backBtn.disabled = !open || closing || forwarding;
 }
@@ -498,6 +527,7 @@ function clearChatState() {
   clearReply();
   picked = null; stSend.disabled = true;
   if (stickerDlg.open) stickerDlg.close();
+  closeContacts();
   closeViewer();
   clearFileState();
   showNotice("");
@@ -691,6 +721,7 @@ function connect() {
     if (stLoading) stLoading = false;
     packsLoading = false;   // 斷線：貼圖組請求不會回來，別卡在讀取中
     if (stickerDlg.open) { renderCats(); renderStickers(); }
+    closeContacts();
     if (viewReq) finishView("顯示的是縮圖");
     if (fileReq) { clearFileReq(); showNotice("連線中斷，檔案請求已取消。"); }
     cancelRec(); voiceReset();
@@ -720,6 +751,8 @@ function handle(p) {
       if (msg) { showNotice(msg); listNotice = true; }
       else if (listNotice) { showNotice(""); listNotice = false; }
     }
+  } else if (p.type === "contacts" || p.type === "set_allowed") {
+    onContactsReply(p);
   } else if (p.type === "chat") {
     // 剛按了聊天室、先前背景 close 的回應才到：忽略，免得把畫面拉回列表
     if (!p.target && chatOpening) { closing = false; return; }
@@ -1087,6 +1120,83 @@ text.addEventListener("keydown", (ev) => {
   if (ev.isComposing || ev.keyCode === 229) return;
   $("composer").requestSubmit();
 });
+
+// ---- 管理聊天名單 ----
+const ctDlg = $("contacts"), ctMsg = $("ct-msg"), ctList = $("ct-list"), ctSave = $("ct-save"), ctCancel = $("ct-cancel");
+let ctReq = null;   // { id, kind: "load"|"save", timer }
+let ctItems = [];
+
+function clearCtReq() { if (ctReq) { clearTimeout(ctReq.timer); ctReq = null; } }
+function closeContacts() { clearCtReq(); ctItems = []; if (ctDlg.open) ctDlg.close(); }
+function ctTicked() { return [...ctList.querySelectorAll("input")].filter((i) => i.checked); }
+function setCtMsg(t, err = false) { ctMsg.textContent = t; ctMsg.classList.toggle("err", err); }
+function refreshCt() {
+  const busy = !!ctReq;
+  const n = ctTicked().length;
+  const changed = ctItems.some((c, i) => !!ctList.children[i] && ctList.children[i].querySelector("input").checked !== !!c.allowed);
+  ctSave.disabled = busy || !ctItems.length || !changed || n === 0;
+  ctCancel.disabled = ctReq && ctReq.kind === "save";
+  $("ct-reload").disabled = busy;
+  for (const i of ctList.querySelectorAll("input")) i.disabled = busy;
+  if (!busy && ctItems.length) setCtMsg(n === 0 ? "至少要勾一個" : "", n === 0);
+}
+function ctStart(kind, payload, ms, timeoutMsg) {
+  const id = ++seq;
+  ctReq = { id, kind, timer: setTimeout(() => {
+    if (!ctReq || ctReq.id !== id) return;
+    ctReq = null;
+    setCtMsg(timeoutMsg, true);
+    refreshCt();
+  }, ms) };
+  ws.send(JSON.stringify({ ...payload, id }));
+}
+function ctLoad(fresh) {
+  ctItems = [];
+  ctList.replaceChildren();
+  setCtMsg("讀取 LINE 聊天列表中…（要整個捲過一次，約 30 秒）");
+  ctSave.disabled = true; ctCancel.disabled = false; $("ct-reload").disabled = true;
+  ctStart("load", { type: "contacts", fresh }, 90000, "讀取逾時，請再試一次。");
+}
+contactsBtn.addEventListener("click", () => {
+  if (contactsBtn.disabled || !ws || curTarget) return;
+  ctDlg.showModal();
+  ctLoad(false);   // 30 分鐘內讀過的話後端直接給上次的結果
+});
+$("ct-reload").addEventListener("click", () => { if (!ctReq && ws) ctLoad(true); });
+ctCancel.addEventListener("click", closeContacts);
+ctDlg.addEventListener("close", () => { clearCtReq(); ctItems = []; });
+ctList.addEventListener("change", refreshCt);
+ctSave.addEventListener("click", () => {
+  if (ctSave.disabled || !ws || ctReq) return;
+  const names = ctTicked().map((i) => i.dataset.label);
+  if (!names.length) return;
+  setCtMsg("儲存並在 LINE 釘選中…（每個人約 3 秒）");
+  ctStart("save", { type: "set_allowed", names }, 120000, "儲存逾時，請再試一次。");
+  refreshCt();
+});
+function onContactsReply(p) {
+  if (!ctReq || p.id !== ctReq.id || !ctDlg.open) return;
+  const kind = ctReq.kind;
+  if (kind !== (p.type === "contacts" ? "load" : "save")) return;
+  clearCtReq();
+  if (kind === "save") {
+    if (p.ok) { closeContacts(); showNotice(p.message || "已更新聊天名單，勾選的人已在 LINE 釘選", !p.message); listNotice = false; }
+    else { setCtMsg(p.message || "儲存失敗，請再試一次。", true); refreshCt(); }
+    return;
+  }
+  $("ct-reload").disabled = false;
+  if (!p.ok || !Array.isArray(p.items)) return setCtMsg(p.message || "讀取失敗，請再試一次。", true);
+  ctItems = p.items.filter((c) => c && typeof c.label === "string");
+  if (!ctItems.length) return setCtMsg("沒有可選的聊天室", true);
+  ctList.replaceChildren(...ctItems.map((c) => {
+    const li = document.createElement("li"), lb = document.createElement("label"), cb = document.createElement("input"), sp = document.createElement("span");
+    cb.type = "checkbox"; cb.checked = !!c.allowed; cb.dataset.label = c.label;
+    sp.textContent = c.label;
+    lb.append(cb, sp); li.append(lb);
+    return li;
+  }));
+  refreshCt();
+}
 
 // ---- 複製／貼上／轉傳 ----
 const msgMenu = $("msg-menu"), fwdDlg = $("fwd"), fwdList = $("fwd-list"), fwdEmpty = $("fwd-empty");
