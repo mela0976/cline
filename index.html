@@ -949,6 +949,12 @@ function handle(p) {
   } else if (p.type === "sticker_categories") {
     stickerCats = p.items || [];
     stLoading = false;
+    if (!stickerCats.length) {   // 新版 LINE（26.20 起）拿掉了「貼圖類別」：只剩貼圖組，直接切過去
+      stMode$.style.display = "none";
+      if (stMode === "cat") { stMode = "pack"; lsSet(KEY_STMODE, "pack"); enterMode(); }
+      return;
+    }
+    stMode$.style.display = "";
     if (stMode !== "cat") return;   // 角色模式下只存清單，切回分類時再用
     if (!stickerCats.length) { stickerCache.set(null, { items: [], more: false, page: 0, error: "讀不到 LINE 的貼圖分類。" }); curCat = null; renderCats(); renderStickers(); }
     else pickCategory(stickerCats.includes(curCat) ? curCat : stickerCats[0]);
