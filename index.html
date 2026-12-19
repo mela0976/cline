@@ -899,7 +899,7 @@ function connect() {
     }
     if (ev.code === 4429) {   // 錯太多次被暫時鎖定：不重試
       stopped = true;
-      showNotice("密碼錯太多次，已暫時鎖定 15 分鐘。時間到後按「重設連線」，用新密碼登入。");
+      showNotice("密碼錯太多次，已暫時鎖定 3 分鐘。時間到後按「重設連線」，用新密碼登入。");
       return;
     }
     retry++;
