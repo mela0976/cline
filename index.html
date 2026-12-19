@@ -764,7 +764,7 @@ function connect() {
   setState("connecting");
   const sock = ws = new WebSocket(base + "/ws?pin=" + encodeURIComponent(pin));
   sock.onmessage = (ev) => { if (sock === ws) handle(JSON.parse(ev.data)); };
-  sock.onclose = () => {
+  sock.onclose = (ev) => {
     if (sock !== ws || stopped) return;
     ws = null;
     failWaiters("連線中斷，轉傳已中止。");
@@ -782,6 +782,19 @@ function connect() {
     if (fileReq) { clearFileReq(); showNotice("連線中斷，檔案請求已取消。"); }
     cancelRec(); voiceReset();
     setState("closed");
+    if (ev.code === 4401) {   // 密碼錯（例如剛換過密碼）：不重試，免得用舊密碼把自己鎖住
+      stopped = true;
+      localStorage.removeItem(KEY_PIN);
+      openSetup();
+      $("f-pin").setCustomValidity("密碼不對，請輸入新的密碼");
+      $("f-pin").reportValidity();
+      return;
+    }
+    if (ev.code === 4429) {   // 錯太多次被暫時鎖定：不重試
+      stopped = true;
+      showNotice("密碼錯太多次，已暫時鎖定 15 分鐘。時間到後按「重設連線」，用新密碼登入。");
+      return;
+    }
     retry++;
     if (!everOpened && retry >= 3) showNotice("連不上後端，請確認 Tunnel 網址與 PIN，或按「重設連線」。");
     retryTimer = setTimeout(connect, Math.min(15000, 1000 * 2 ** Math.min(retry, 4)));
@@ -1975,6 +1988,7 @@ $("setup-form").addEventListener("submit", (ev) => {
   connect();
 });
 $("f-url").addEventListener("input", (ev) => ev.target.setCustomValidity(""));
+$("f-pin").addEventListener("input", (ev) => ev.target.setCustomValidity(""));
 
 $("reset").addEventListener("click", () => {
   stopped = true;
