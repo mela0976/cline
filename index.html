@@ -25,6 +25,7 @@
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
+html { overflow: hidden; overscroll-behavior: none; }
 body {
   display: flex; flex-direction: column; height: 100dvh;
   background: var(--bg); color: var(--ink);
@@ -2253,6 +2254,23 @@ document.addEventListener("visibilitychange", () => {
 
 showCachedChats();
 connect();
+
+// iPhone Safari 開鍵盤時不會縮小版面，而是捲動整頁，打字時畫面會上下跳。
+// 讓 body 高度跟著實際看得到的區域，並把整頁固定在頂端；聊天原本在最底就維持在最底。
+if (window.visualViewport) {
+  const vv = visualViewport;
+  const fit = () => {
+    if (vv.scale > 1.01) { document.body.style.height = ""; return; }   // 使用者放大檢視時不干涉
+    const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+    const h = Math.round(vv.height) + "px";
+    if (document.body.style.height !== h) document.body.style.height = h;
+    if (scrollX || scrollY) scrollTo(0, 0);
+    if (atBottom) log.scrollTop = log.scrollHeight;
+  };
+  vv.addEventListener("resize", fit);
+  vv.addEventListener("scroll", fit);
+  fit();
+}
 </script>
 </body>
 </html>
